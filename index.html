@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>極速打字防衛戰 | Typing Defense</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;700&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #0f172a; /* Slate 900 */
+            font-family: 'Roboto Mono', 'Noto Sans TC', monospace;
+            user-select: none;
+        }
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+        canvas {
+            display: block;
+        }
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+        .hud-top {
+            display: flex;
+            justify-content: space-between;
+            color: #22d3ee; /* Cyan 400 */
+            font-size: 1.5rem;
+            text-shadow: 0 0 10px rgba(34, 211, 238, 0.5);
+            z-index: 10;
+        }
+        .center-screen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            pointer-events: auto;
+            background: rgba(15, 23, 42, 0.9);
+            padding: 2.5rem;
+            border: 2px solid #22d3ee;
+            border-radius: 1rem;
+            box-shadow: 0 0 20px rgba(34, 211, 238, 0.3);
+            backdrop-filter: blur(5px);
+            z-index: 20;
+            min-width: 320px;
+        }
+        .btn-group {
+            display: flex;
+            gap: 20px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+        .btn {
+            background: linear-gradient(45deg, #06b6d4, #3b82f6);
+            border: none;
+            padding: 15px 30px;
+            color: white;
+            font-size: 1.5rem;
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 50px;
+            transition: transform 0.1s, box-shadow 0.1s;
+            margin-top: 10px;
+            font-family: 'Noto Sans TC', sans-serif;
+            min-width: 160px;
+        }
+        .btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 15px rgba(6, 182, 212, 0.6);
+        }
+        .btn:active {
+            transform: scale(0.95);
+        }
+        .btn-secondary {
+            background: linear-gradient(45deg, #64748b, #475569);
+        }
+        
+        .health-bar-container {
+            width: 100%;
+            height: 6px;
+            background: #334155;
+            position: absolute;
+            bottom: 0;
+            left: 0;
+        }
+        .health-bar {
+            height: 100%;
+            background: #ef4444;
+            width: 100%;
+            transition: width 0.3s ease-out;
+            box-shadow: 0 0 10px #ef4444;
+        }
+
+        /* 底部輸入提示區 - 增強視覺效果 */
+        .input-display {
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 3rem; /* 加大字體 */
+            color: #ffffff;
+            background: rgba(15, 23, 42, 0.85); /* 加深背景 */
+            padding: 10px 40px;
+            border-radius: 12px;
+            border: 2px solid #22d3ee; /* 青色邊框 */
+            box-shadow: 0 0 20px rgba(34, 211, 238, 0.3); /* 發光效果 */
+            min-width: 120px;
+            text-align: center;
+            min-height: 4.5rem;
+            white-space: nowrap;
+            transition: all 0.1s;
+            z-index: 15;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+        }
+
+        .shake {
+            animation: shake 0.3s cubic-bezier(.36,.07,.19,.97) both;
+            border-color: #ef4444; /* 錯誤時邊框變紅 */
+            box-shadow: 0 0 20px rgba(239, 68, 68, 0.4);
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0) translateX(-50%); }
+            20%, 80% { transform: translate3d(2px, 0, 0) translateX(-50%); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0) translateX(-50%); }
+            40%, 60% { transform: translate3d(4px, 0, 0) translateX(-50%); }
+        }
+
+        /* 隱藏輸入框但保留功能 */
+        #hiddenInput {
+            opacity: 0;
+            position: absolute;
+            top: 50%; 
+            left: 50%;
+            pointer-events: none;
+            z-index: -1;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+    
+    <!-- HUD Layer -->
+    <div class="ui-layer">
+        <div class="hud-top">
+            <div>分數: <span id="scoreEl">0</span></div>
+            <div>等級: <span id="levelEl">1</span></div>
+        </div>
+        <!-- 輸入顯示區，現在更明顯 -->
+        <div id="inputDisplay" class="input-display"></div>
+        <div class="health-bar-container">
+            <div id="healthBar" class="health-bar"></div>
+        </div>
+    </div>
+
+    <!-- Start Screen -->
+    <div id="startScreen" class="center-screen">
+        <h1 class="text-5xl md:text-7xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-500 mb-6">極速打字防衛戰</h1>
+        <p class="text-gray-300 mb-8 text-2xl">守護你的基地！<br>選擇模式開始挑戰</p>
+        <div class="btn-group">
+            <button class="btn" onclick="startGame('english')">英文模式</button>
+            <button class="btn" onclick="startGame('chinese')">中文模式</button>
+        </div>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="gameOverScreen" class="center-screen" style="display: none;">
+        <h1 class="text-6xl md:text-8xl font-bold text-red-500 mb-6">基地已淪陷</h1>
+        <p class="text-white text-4xl mb-6">最終分數: <span id="finalScore" class="text-cyan-400 font-bold">0</span></p>
+        <p class="text-gray-400 text-2xl mb-8" id="wpmDisplay">平均速度: 0 WPM</p>
+        <div class="btn-group">
+            <button class="btn" onclick="showStartScreen()">返回主選單</button>
+            <button class="btn btn-secondary" onclick="startGame(currentMode)">快速重試</button>
+        </div>
+    </div>
+    
+    <!-- 統一輸入入口 -->
+    <input type="text" id="hiddenInput" autocomplete="off" spellcheck="false">
+</div>
+
+<script>
+    // --- 遊戲配置 ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('scoreEl');
+    const levelEl = document.getElementById('levelEl');
+    const healthBar = document.getElementById('healthBar');
+    const startScreen = document.getElementById('startScreen');
+    const gameOverScreen = document.getElementById('gameOverScreen');
+    const finalScoreEl = document.getElementById('finalScore');
+    const wpmDisplayEl = document.getElementById('wpmDisplay');
+    const inputDisplayEl = document.getElementById('inputDisplay');
+    const hiddenInput = document.getElementById('hiddenInput');
+
+    // --- 音效系統 (Web Audio API) ---
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    let audioCtx = new AudioContext();
+
+    function playSound(type) {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gainNode = audioCtx.createGain();
+        osc.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+
+        if (type === 'laser') {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.1);
+            gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.1);
+        } else if (type === 'explosion') {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(100, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+            gainNode.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.3);
+        } else if (type === 'error') {
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+            osc.frequency.linearRampToValueAtTime(100, audioCtx.currentTime + 0.1);
+            gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gainNode.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.1);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.1);
+        }
+    }
+
+    // --- 變數 ---
+    let words = [];
+    let particles = [];
+    let lasers = [];
+    let score = 0;
+    const maxHealth = 300; // 新增：最大生命值 (提升至 300)
+    let health = maxHealth; // 修改：初始生命值設為最大值
+    let gameLoopId;
+    let spawnRate = 2500; 
+    let lastSpawnTime = 0;
+    let currentInput = "";
+    let baseSpeed = 0.15; // 修改：從 0.3 改為 0.15，速度變得更慢
+    let gameStartTime;
+    let totalCharsTyped = 0;
+    let level = 1;
+    let currentMode = 'english'; // 'english' or 'chinese'
+    let isComposing = false; // 用於判斷是否正在輸入中文
+
+    // 單字庫
+    const wordListEn = [
+        "code", "data", "link", "web", "html", "java", "ruby", "node", "php", "css",
+        "react", "vue", "angular", "swift", "kotlin", "python", "script", "style", "font", "color",
+        "grid", "flex", "box", "shadow", "border", "margin", "padding", "width", "height", "top",
+        "function", "variable", "constant", "array", "object", "string", "number", "boolean", "null",
+        "game", "play", "score", "level", "start", "over", "pause", "resume", "exit", "menu",
+        "system", "server", "client", "user", "admin", "login", "logout", "pass", "word",
+        "keyboard", "mouse", "screen", "monitor", "laptop", "mobile", "tablet", "device",
+        "algorithm", "database", "network", "security", "cloud", "api", "rest", "json", "xml",
+        "design", "develop", "debug", "deploy", "build", "test", "run", "stop", "git",
+        "future", "cyber", "neon", "speed", "power", "energy", "laser", "defense", "attack"
+    ];
+
+    const wordListTw = [
+        "程式", "代碼", "資料", "連結", "網頁", "開發", "設計", "系統", "網路", "安全",
+        "雲端", "演算", "數據", "變數", "函數", "物件", "陣列", "字串", "數字", "布林",
+        "遊戲", "開始", "結束", "暫停", "得分", "等級", "速度", "能量", "雷射", "防禦",
+        "攻擊", "鍵盤", "滑鼠", "螢幕", "手機", "平板", "電腦", "主機", "伺服", "客戶",
+        "用戶", "登入", "登出", "密碼", "介面", "體驗", "測試", "部署", "除錯", "執行",
+        "未來", "科技", "霓虹", "像素", "音效", "畫面", "核心", "記憶", "硬碟", "處理",
+        "前端", "後端", "全端", "框架", "模組", "套件", "語言", "編譯", "直譯", "指令",
+        "下載", "上傳", "備份", "還原", "設定", "選項", "工具", "視窗", "分頁", "瀏覽"
+    ];
+
+    let currentWordList = wordListEn;
+
+    // --- RWD Canvas ---
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // --- 類別定義 ---
+
+    class Word {
+        constructor() {
+            this.text = currentWordList[Math.floor(Math.random() * currentWordList.length)];
+            // 避免太長的單字在手機上超出邊界
+            const padding = 100;
+            this.x = Math.random() * (canvas.width - padding * 2) + padding;
+            this.y = -40;
+            // 中文單字較短，速度可以稍微快一點點，或者保持一致
+            // 調整：隨機速度變異範圍縮小
+            let speedMod = currentMode === 'chinese' ? 0.2 : 0.3; 
+            // 調整：等級加速幅度減半 (level * 0.05)
+            this.speed = baseSpeed + (Math.random() * speedMod) + (level * 0.05);
+            this.matchedIndex = 0; 
+            this.color = '#fff';
+            this.isTargeted = false;
+        }
+
+        update() {
+            this.y += this.speed;
+        }
+
+        draw() {
+            ctx.font = 'bold 32px "Roboto Mono", "Noto Sans TC"';
+            
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = this.isTargeted ? '#facc15' : '#22d3ee';
+            
+            const remainingText = this.text.substring(this.matchedIndex);
+            const matchedText = this.text.substring(0, this.matchedIndex);
+            
+            const matchedWidth = ctx.measureText(matchedText).width;
+
+            // 繪製已完成部分 (黃色)
+            ctx.fillStyle = '#facc15';
+            ctx.fillText(matchedText, this.x, this.y);
+
+            // 繪製未完成部分 (青色)
+            ctx.fillStyle = this.isTargeted ? '#e2e8f0' : '#22d3ee';
+            ctx.fillText(remainingText, this.x + matchedWidth, this.y);
+
+            ctx.shadowBlur = 0;
+        }
+    }
+
+    class Particle {
+        constructor(x, y, color) {
+            this.x = x;
+            this.y = y;
+            this.color = color;
+            this.size = Math.random() * 3 + 1;
+            this.speedX = (Math.random() - 0.5) * 6;
+            this.speedY = (Math.random() - 0.5) * 6;
+            this.life = 1.0;
+        }
+        update() {
+            this.x += this.speedX;
+            this.y += this.speedY;
+            this.life -= 0.03;
+        }
+        draw() {
+            ctx.globalAlpha = this.life;
+            ctx.fillStyle = this.color;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+        }
+    }
+
+    class Laser {
+        constructor(targetX, targetY) {
+            this.x = canvas.width / 2;
+            this.y = canvas.height;
+            this.targetX = targetX;
+            this.targetY = targetY;
+            this.life = 1.0;
+        }
+        update() {
+            this.life -= 0.1;
+        }
+        draw() {
+            ctx.strokeStyle = `rgba(34, 211, 238, ${this.life})`;
+            ctx.lineWidth = 3;
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = '#22d3ee';
+            ctx.beginPath();
+            ctx.moveTo(this.x, this.y);
+            ctx.lineTo(this.targetX, this.targetY);
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+        }
+    }
+
+    // --- 遊戲邏輯 ---
+
+    function spawnWord() {
+        words.push(new Word());
+    }
+
+    function createExplosion(x, y) {
+        for (let i = 0; i < 15; i++) {
+            particles.push(new Particle(x, y, '#facc15'));
+        }
+        for (let i = 0; i < 10; i++) {
+            particles.push(new Particle(x, y, '#22d3ee'));
+        }
+    }
+
+    function gameOver() {
+        cancelAnimationFrame(gameLoopId);
+        gameOverScreen.style.display = 'block';
+        finalScoreEl.innerText = score;
+        
+        const minutes = (Date.now() - gameStartTime) / 60000;
+        const wpm = minutes > 0 ? Math.round((totalCharsTyped / 5) / minutes) : 0;
+        wpmDisplayEl.innerText = `平均速度: ${wpm} WPM`;
+        
+        playSound('error');
+        hiddenInput.blur();
+    }
+
+    function update() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const now = Date.now();
+        // 調整：最低生成間隔限制提高到 800ms (原為 500ms)，避免後期單字像瀑布一樣
+        let dynamicSpawnRate = Math.max(800, spawnRate - (level * 100));
+        
+        if (now - lastSpawnTime > dynamicSpawnRate) {
+            spawnWord();
+            lastSpawnTime = now;
+        }
+
+        // 基地
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, canvas.height - 10, canvas.width, 10);
+        ctx.fillStyle = '#3b82f6';
+        ctx.fillRect(canvas.width/2 - 20, canvas.height - 20, 40, 20);
+
+        // 單字
+        for (let i = words.length - 1; i >= 0; i--) {
+            let w = words[i];
+            w.update();
+            w.draw();
+
+            if (w.y > canvas.height - 10) {
+                health -= 15; // 傷害值不變，但因為總血量增加(300)，相對更能扛
+                createExplosion(w.x, canvas.height);
+                words.splice(i, 1);
+                playSound('error');
+                
+                canvas.style.transform = `translate(${Math.random()*10-5}px, ${Math.random()*10-5}px)`;
+                setTimeout(()=> canvas.style.transform = 'none', 50);
+            }
+        }
+
+        // 粒子
+        for (let i = particles.length - 1; i >= 0; i--) {
+            let p = particles[i];
+            p.update();
+            p.draw();
+            if (p.life <= 0) particles.splice(i, 1);
+        }
+
+        // 雷射
+        for (let i = lasers.length - 1; i >= 0; i--) {
+            let l = lasers[i];
+            l.update();
+            l.draw();
+            if (l.life <= 0) lasers.splice(i, 1);
+        }
+
+        // 修改：計算生命值百分比寬度
+        healthBar.style.width = Math.max(0, (health / maxHealth) * 100) + '%';
+        level = Math.floor(score / 20) + 1;
+        levelEl.innerText = level;
+
+        if (health <= 0) {
+            gameOver();
+            return;
+        }
+
+        gameLoopId = requestAnimationFrame(update);
+    }
+
+    // --- 輸入處理 (核心修改) ---
+
+    // 處理 IME 組字狀態
+    hiddenInput.addEventListener('compositionstart', () => {
+        isComposing = true;
+    });
+
+    hiddenInput.addEventListener('compositionend', (e) => {
+        isComposing = false;
+        // 確保組字完成後的文字被處理 (針對某些瀏覽器行為)
+        if (e.data) {
+           handleInputData(e.data);
+        }
+        hiddenInput.value = ""; // 清空，準備下一次輸入
+    });
+
+    hiddenInput.addEventListener('input', (e) => {
+        // 更新顯示邏輯：
+        // 如果正在組字 (isComposing=true)，我們仍更新顯示層，讓玩家看到目前打的注音/拼音
+        if (isComposing) {
+            inputDisplayEl.innerText = currentInput + hiddenInput.value;
+            return;
+        }
+        
+        // 非組字狀態 (英文或中文選字完畢)
+        const val = hiddenInput.value;
+        if (val) {
+            handleInputData(val);
+            hiddenInput.value = "";
+        }
+    });
+
+    // 處理 Backspace (input event 比較難捕捉單純刪除)
+    hiddenInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Backspace' && !isComposing) {
+            if (currentInput.length > 0) {
+                currentInput = currentInput.slice(0, -1);
+                resetWordLocks();
+                checkExistingMatches(); // 重新檢查鎖定狀態
+                inputDisplayEl.innerText = currentInput;
+            }
+        }
+    });
+
+    function handleInputData(text) {
+        if (!text) return;
+        
+        // 逐字處理 (防止貼上或一次輸入多個字)
+        for (let char of text) {
+            // 中文模式下不轉小寫，英文模式轉小寫
+            if (currentMode === 'english') {
+                char = char.toLowerCase();
+                if (!/^[a-z]$/.test(char)) continue; // 英文模式過濾非字母
+            } else {
+                // 中文模式允許中文、英文、數字 (視詞庫而定)
+                // 這裡簡單過濾掉換行符號等
+                if (char.trim() === "") continue;
+            }
+
+            currentInput += char;
+            inputDisplayEl.innerText = currentInput;
+            processTyping();
+        }
+    }
+
+    function checkExistingMatches() {
+        // 當刪除字元後，重新確認是否有符合的前綴
+        words.forEach(word => {
+            if (word.text.startsWith(currentInput)) {
+                word.matchedIndex = currentInput.length;
+                word.isTargeted = true;
+            } else {
+                word.isTargeted = false;
+                word.matchedIndex = 0;
+            }
+        });
+    }
+
+    function processTyping() {
+        let matchFound = false;
+        let perfectMatch = null;
+        let prefixMatchCount = 0;
+
+        // 檢查是否有單字符合目前輸入的前綴
+        words.forEach(word => {
+            if (word.text.startsWith(currentInput)) {
+                prefixMatchCount++;
+                word.matchedIndex = currentInput.length;
+                word.isTargeted = true;
+                matchFound = true;
+                
+                // 發射雷射 (僅在輸入新字元且有匹配時)
+                lasers.push(new Laser(word.x, word.y));
+
+                if (word.text === currentInput) {
+                    perfectMatch = word;
+                }
+            } else {
+                word.isTargeted = false;
+                word.matchedIndex = 0;
+            }
+        });
+
+        if (matchFound) {
+            playSound('laser');
+            totalCharsTyped++;
+            
+            if (perfectMatch) {
+                // 消除單字
+                // 修改：大幅提升得分 (原本是 10 + level*2)
+                score += 50 + (level * 5);
+                // 修改：回復生命值上限判斷
+                health = Math.min(maxHealth, health + 2);
+                scoreEl.innerText = score;
+                
+                playSound('explosion');
+                createExplosion(perfectMatch.x, perfectMatch.y);
+                
+                words = words.filter(w => w !== perfectMatch);
+                
+                currentInput = "";
+                inputDisplayEl.innerText = "";
+                resetWordLocks();
+            }
+        } else {
+            // 輸入錯誤
+            playSound('error');
+            inputDisplayEl.classList.add('shake');
+            setTimeout(() => inputDisplayEl.classList.remove('shake'), 300);
+            
+            // 錯誤處理策略：清空輸入
+            currentInput = "";
+            inputDisplayEl.innerText = ""; 
+            resetWordLocks();
+        }
+    }
+
+    function resetWordLocks() {
+        words.forEach(w => {
+            w.matchedIndex = 0;
+            w.isTargeted = false;
+        });
+    }
+
+    // 點擊畫面聚焦隱藏輸入框，確保能輸入
+    document.addEventListener('click', (e) => {
+        // 避免點擊按鈕時聚焦被搶走導致按鈕失效 (雖然按鈕有自己的處理)
+        if(e.target.tagName !== 'BUTTON' && startScreen.style.display === 'none' && gameOverScreen.style.display === 'none') {
+            hiddenInput.focus();
+        }
+    });
+
+    // --- 遊戲控制 ---
+
+    function showStartScreen() {
+        startScreen.style.display = 'block';
+        gameOverScreen.style.display = 'none';
+        hiddenInput.blur();
+    }
+
+    function startGame(mode) {
+        currentMode = mode;
+        currentWordList = (mode === 'chinese') ? wordListTw : wordListEn;
+        
+        words = [];
+        particles = [];
+        lasers = [];
+        score = 0;
+        health = maxHealth; // 修改：重置為最大生命值
+        level = 1;
+        currentInput = "";
+        lastSpawnTime = 0;
+        totalCharsTyped = 0;
+        scoreEl.innerText = '0';
+        inputDisplayEl.innerText = '';
+        gameStartTime = Date.now();
+
+        startScreen.style.display = 'none';
+        gameOverScreen.style.display = 'none';
+
+        if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+        }
+
+        // 強制聚焦輸入框
+        hiddenInput.value = "";
+        hiddenInput.focus();
+
+        cancelAnimationFrame(gameLoopId);
+        update();
+    }
+</script>
+</body>
+</html>
